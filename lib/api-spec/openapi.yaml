@@ -3,20 +3,37 @@ info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: BharatVote Election Platform API
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: session
+    description: Session management
+  - name: auth
+    description: Authentication
+  - name: elections
+    description: Election management
+  - name: voting
+    description: Ballot casting
+  - name: location
+    description: GPS location verification
+  - name: admin
+    description: Admin operations
+  - name: otp
+    description: OTP delivery
+  - name: registration
+    description: Voter registration
+  - name: public
+    description: Public endpoints
 paths:
   /healthz:
     get:
       operationId: healthCheck
       tags: [health]
       summary: Health check
-      description: Returns server health status
       responses:
         "200":
           description: Healthy
@@ -24,6 +41,368 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /session:
+    get:
+      operationId: getSession
+      tags: [session]
+      summary: Get current session
+      responses:
+        "200":
+          description: Session info
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionInfo"
+
+  /auth/voter:
+    post:
+      operationId: loginVoter
+      tags: [auth]
+      summary: Voter login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VoterLoginRequest"
+      responses:
+        "200":
+          description: Login success
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionInfo"
+        "401":
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /auth/admin:
+    post:
+      operationId: loginAdmin
+      tags: [auth]
+      summary: Admin login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminLoginRequest"
+      responses:
+        "200":
+          description: Login success
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionInfo"
+        "401":
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /auth/logout:
+    post:
+      operationId: logout
+      tags: [auth]
+      summary: Logout
+      responses:
+        "200":
+          description: Logged out
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OkResponse"
+
+  /auth/webauthn/options:
+    get:
+      operationId: getWebAuthnOptions
+      tags: [auth]
+      summary: Get WebAuthn options
+      responses:
+        "200":
+          description: WebAuthn options
+          content:
+            application/json:
+              schema:
+                type: object
+
+  /auth/webauthn/verify:
+    post:
+      operationId: verifyWebAuthn
+      tags: [auth]
+      summary: Verify WebAuthn response
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WebAuthnCredential"
+      responses:
+        "200":
+          description: Verified
+          content:
+            application/json:
+              schema:
+                type: object
+
+  /otp/request:
+    post:
+      operationId: requestOtp
+      tags: [otp]
+      summary: Request OTP
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OtpRequest"
+      responses:
+        "201":
+          description: OTP sent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OtpResponse"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /register/voter:
+    post:
+      operationId: registerVoter
+      tags: [registration]
+      summary: Register a new voter
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VoterRegistrationRequest"
+      responses:
+        "201":
+          description: Voter registered
+          content:
+            application/json:
+              schema:
+                type: object
+        "400":
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /elections:
+    get:
+      operationId: getElections
+      tags: [elections]
+      summary: List elections and live tally
+      responses:
+        "200":
+          description: Elections list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ElectionsResponse"
+
+  /vote:
+    post:
+      operationId: castVote
+      tags: [voting]
+      summary: Cast a ballot
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CastVoteRequest"
+      responses:
+        "201":
+          description: Vote accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VoteReceipt"
+        "400":
+          description: Invalid vote
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Already voted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /verify-location:
+    post:
+      operationId: verifyLocation
+      tags: [location]
+      summary: Verify voter GPS location against polling area
+      description: Checks whether the voter's coordinates are within the authorised polling radius using the Haversine formula.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LocationVerifyRequest"
+      responses:
+        "200":
+          description: Location check result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LocationVerifyResponse"
+        "400":
+          description: Missing fields
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /public-tally:
+    get:
+      operationId: getPublicTally
+      tags: [public]
+      summary: Get public election tally (unlocked after polls close)
+      parameters:
+        - name: electionId
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Public tally
+          content:
+            application/json:
+              schema:
+                type: object
+        "423":
+          description: Tally locked until polls close
+          content:
+            application/json:
+              schema:
+                type: object
+
+  /public-observer-package:
+    get:
+      operationId: getObserverPackage
+      tags: [public]
+      summary: Full observer verification package
+      responses:
+        "200":
+          description: Observer package
+          content:
+            application/json:
+              schema:
+                type: object
+
+  /admin/overview:
+    get:
+      operationId: getAdminOverview
+      tags: [admin]
+      summary: Admin dashboard overview
+      responses:
+        "200":
+          description: Overview data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminOverview"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /admin/elections:
+    post:
+      operationId: createElection
+      tags: [admin]
+      summary: Create a new election
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateElectionRequest"
+      responses:
+        "201":
+          description: Election created
+          content:
+            application/json:
+              schema:
+                type: object
+        "400":
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /admin/firebase/status:
+    get:
+      operationId: getFirebaseStatus
+      tags: [admin]
+      summary: Get Firebase configuration status
+      responses:
+        "200":
+          description: Firebase status
+          content:
+            application/json:
+              schema:
+                type: object
+
+  /admin/firebase/sync:
+    post:
+      operationId: syncFirebase
+      tags: [admin]
+      summary: Sync database snapshot to Firebase
+      responses:
+        "200":
+          description: Sync result
+          content:
+            application/json:
+              schema:
+                type: object
+
+  /production/readiness:
+    get:
+      operationId: getProductionReadiness
+      tags: [admin]
+      summary: Production readiness matrix
+      responses:
+        "200":
+          description: Readiness matrix
+          content:
+            application/json:
+              schema:
+                type: object
+
+  /production/components:
+    get:
+      operationId: getProductionComponents
+      tags: [admin]
+      summary: Production components status
+      responses:
+        "200":
+          description: Components list
+          content:
+            application/json:
+              schema:
+                type: object
+
 components:
   schemas:
     HealthStatus:
@@ -34,3 +413,291 @@ components:
       required:
         - status
 
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+      required:
+        - error
+
+    OkResponse:
+      type: object
+      properties:
+        ok:
+          type: boolean
+      required:
+        - ok
+
+    SessionInfo:
+      type: object
+      properties:
+        authenticated:
+          type: boolean
+        role:
+          type: string
+          enum: [voter, admin]
+        csrf:
+          type: string
+        voterId:
+          type: string
+        voterIdOfficial:
+          type: string
+        name:
+          type: string
+        constituency:
+          type: string
+        constituencyId:
+          type: string
+        isVerified:
+          type: boolean
+        kycStatus:
+          type: string
+      required:
+        - authenticated
+
+    VoterLoginRequest:
+      type: object
+      properties:
+        voterId:
+          type: string
+        password:
+          type: string
+        otp:
+          type: string
+      required:
+        - voterId
+        - password
+
+    AdminLoginRequest:
+      type: object
+      properties:
+        email:
+          type: string
+        password:
+          type: string
+        otp:
+          type: string
+      required:
+        - email
+        - password
+        - otp
+
+    OtpRequest:
+      type: object
+      properties:
+        purpose:
+          type: string
+          enum: [voter_login, admin_login, voter_registration]
+        recipient:
+          type: string
+        voterId:
+          type: string
+        email:
+          type: string
+      required:
+        - purpose
+
+    OtpResponse:
+      type: object
+      properties:
+        ok:
+          type: boolean
+        deliveryStatus:
+          type: string
+        devCode:
+          type: string
+
+    VoterRegistrationRequest:
+      type: object
+      properties:
+        voter_id_official:
+          type: string
+        name:
+          type: string
+        email:
+          type: string
+        password:
+          type: string
+        constituency_id:
+          type: string
+        otp:
+          type: string
+      required:
+        - voter_id_official
+        - name
+        - email
+        - password
+        - constituency_id
+        - otp
+
+    Candidate:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        party:
+          type: string
+        symbol:
+          type: string
+      required:
+        - id
+        - name
+        - party
+        - symbol
+
+    Election:
+      type: object
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        start_at:
+          type: string
+        end_at:
+          type: string
+        status:
+          type: string
+        candidates:
+          type: array
+          items:
+            $ref: "#/components/schemas/Candidate"
+      required:
+        - id
+        - title
+        - status
+        - candidates
+
+    ElectionsResponse:
+      type: object
+      properties:
+        elections:
+          type: array
+          items:
+            $ref: "#/components/schemas/Election"
+        tally:
+          type: object
+          additionalProperties:
+            type: object
+            additionalProperties:
+              type: number
+      required:
+        - elections
+        - tally
+
+    CastVoteRequest:
+      type: object
+      properties:
+        electionId:
+          type: string
+        candidateId:
+          type: string
+        confirmation:
+          type: string
+      required:
+        - electionId
+        - candidateId
+        - confirmation
+
+    VoteReceipt:
+      type: object
+      properties:
+        ok:
+          type: boolean
+        receipt:
+          type: string
+        receiptHash:
+          type: string
+        zeroKnowledge:
+          type: object
+        bulletinEntry:
+          type: object
+      required:
+        - ok
+        - receipt
+        - receiptHash
+
+    LocationVerifyRequest:
+      type: object
+      properties:
+        userId:
+          type: string
+        latitude:
+          type: number
+          format: double
+        longitude:
+          type: number
+          format: double
+      required:
+        - userId
+        - latitude
+        - longitude
+
+    LocationVerifyResponse:
+      type: object
+      properties:
+        withinRadius:
+          type: boolean
+        warning:
+          type: string
+        count:
+          type: integer
+        distanceMeters:
+          type: integer
+      required:
+        - withinRadius
+
+    AdminOverview:
+      type: object
+      properties:
+        voters:
+          type: array
+          items:
+            type: object
+        votesAccepted:
+          type: integer
+        tally:
+          type: object
+        auditLog:
+          type: array
+          items:
+            type: object
+      required:
+        - voters
+        - votesAccepted
+
+    CreateElectionRequest:
+      type: object
+      properties:
+        title:
+          type: string
+        start_at:
+          type: string
+        end_at:
+          type: string
+        candidates:
+          type: string
+        constituencies:
+          type: string
+        status:
+          type: string
+      required:
+        - title
+        - start_at
+        - end_at
+        - candidates
+
+    WebAuthnCredential:
+      type: object
+      properties:
+        id:
+          type: string
+        rawId:
+          type: string
+        type:
+          type: string
+        response:
+          type: object

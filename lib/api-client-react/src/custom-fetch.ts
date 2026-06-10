@@ -17,6 +17,16 @@ const DEFAULT_JSON_ACCEPT = "application/json, application/problem+json";
 
 let _baseUrl: string | null = null;
 let _authTokenGetter: AuthTokenGetter | null = null;
+let _csrfToken: string | null = null;
+
+/**
+ * Set the CSRF token to be sent on every mutating request (POST, PUT, PATCH, DELETE).
+ * Call this after login with the csrf value from the session response.
+ * Pass `null` to clear.
+ */
+export function setCsrfToken(token: string | null): void {
+  _csrfToken = token;
+}
 
 /**
  * Set a base URL that is prepended to every relative request URL
@@ -347,6 +357,12 @@ export async function customFetch<T = unknown>(
 
   if (responseType === "json" && !headers.has("accept")) {
     headers.set("accept", DEFAULT_JSON_ACCEPT);
+  }
+
+  // Attach CSRF token on mutating requests when set.
+  const isMutating = !["GET", "HEAD", "OPTIONS"].includes(method);
+  if (_csrfToken && isMutating && !headers.has("x-csrf-token")) {
+    headers.set("x-csrf-token", _csrfToken);
   }
 
   // Attach bearer token when an auth getter is configured and no
