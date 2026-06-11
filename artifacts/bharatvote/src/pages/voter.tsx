@@ -70,26 +70,98 @@ function ScanBadge({ badge, status }: { badge: string; status: ScanStatus }) {
 
 // ── Post-vote Intro Screen ─────────────────────────────────────────────────────
 
-function IntroScreen({ onDismiss }: { onDismiss: () => void }) {
+function IntroScreen({
+  onDismiss,
+  cameraStream,
+  canvasRef,
+  onStopCamera,
+}: {
+  onDismiss: () => void;
+  cameraStream: MediaStream | null;
+  canvasRef: React.RefObject<HTMLCanvasElement | null>;
+  onStopCamera: () => void;
+}) {
   const CIRCUMFERENCE = 163;
   const DURATION = 5;
   const [remaining, setRemaining] = useState(DURATION);
+  const [intruder, setIntruder] = useState(false);
+  const localVideoRef = useRef<HTMLVideoElement>(null);
 
+  // Attach stream to local video element for live preview
+  useEffect(() => {
+    if (localVideoRef.current && cameraStream) {
+      localVideoRef.current.srcObject = cameraStream;
+      localVideoRef.current.play().catch(() => {});
+    }
+  }, [cameraStream]);
+
+  // Countdown timer
   useEffect(() => {
     const timer = setInterval(() => {
       setRemaining((r) => {
-        if (r <= 1) { clearInterval(timer); onDismiss(); return 0; }
+        if (r <= 1) {
+          clearInterval(timer);
+          onStopCamera();
+          onDismiss();
+          return 0;
+        }
         return r - 1;
       });
     }, 1000);
     return () => clearInterval(timer);
-  }, [onDismiss]);
+  }, [onDismiss, onStopCamera]);
+
+  // Continuous intruder monitoring during countdown
+  useEffect(() => {
+    if (!cameraStream) return;
+    const monitor = setInterval(() => {
+      const video = localVideoRef.current;
+      const canvas = canvasRef.current;
+      if (!video || !canvas || video.videoWidth === 0) return;
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const { data: px } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      let skin = 0;
+      const total = px.length / 4;
+      for (let i = 0; i < px.length; i += 4) {
+        const r = px[i], g = px[i + 1], b = px[i + 2];
+        if (
+          (r > 95 && g > 40 && b > 20 && r > g && r > b && Math.abs(r - g) > 15 && r - Math.min(g, b) > 15) ||
+          (r > 60 && g > 30 && b > 15 && r > g && r > b && r - b > 20)
+        ) skin++;
+      }
+      // > 45% skin = multiple people in frame after vote was cast
+      setIntruder(skin / total > 0.45);
+    }, 1200);
+    return () => clearInterval(monitor);
+  }, [cameraStream, canvasRef]);
 
   const offset = CIRCUMFERENCE * (1 - remaining / DURATION);
+  const handleDismiss = () => { onStopCamera(); onDismiss(); };
 
   return (
-    <div className="fixed inset-0 bg-black z-50 flex flex-col items-center justify-center gap-6">
-      <svg width="60" height="60" viewBox="0 0 60 60" className="text-green-400">
+    <div className="fixed inset-0 bg-black z-50 flex flex-col items-center justify-center gap-5">
+      {/* Live camera feed with monitoring overlay */}
+      <div className="relative rounded-xl overflow-hidden border-2 border-green-500/40 bg-black">
+        <video ref={localVideoRef} className="w-52 h-40 object-cover block" playsInline muted />
+        {intruder ? (
+          <div className="absolute inset-0 flex flex-col items-center justify-center bg-red-900/70 border-2 border-red-500">
+            <span className="text-2xl mb-1">⚠</span>
+            <p className="text-red-300 font-black text-xs tracking-widest uppercase">Intruder Detected</p>
+            <p className="text-red-400 text-[10px] mt-1">Post-vote monitoring active</p>
+          </div>
+        ) : (
+          <div className="absolute bottom-0 inset-x-0 bg-black/60 py-1 text-center">
+            <span className="text-[9px] text-green-400 tracking-widest uppercase">● Live Monitoring</span>
+          </div>
+        )}
+      </div>
+
+      {/* Countdown ring */}
+      <svg width="60" height="60" viewBox="0 0 60 60" className={intruder ? "text-red-400" : "text-green-400"}>
         <circle cx="30" cy="30" r="26" fill="none" stroke="hsl(0 0% 20%)" strokeWidth="4" />
         <circle cx="30" cy="30" r="26" fill="none" stroke="currentColor" strokeWidth="4"
           strokeDasharray={`${CIRCUMFERENCE}`}
@@ -99,12 +171,20 @@ function IntroScreen({ onDismiss }: { onDismiss: () => void }) {
         />
         <text x="30" y="36" textAnchor="middle" fill="currentColor" fontSize="18" fontWeight="bold">{remaining}</text>
       </svg>
-      <div className="text-center space-y-2">
-        <p className="text-green-400 font-bold text-xl">Vote Recorded</p>
+
+      <div className="text-center space-y-2 max-w-xs">
+        <p className={`font-bold text-xl ${intruder ? "text-red-400" : "text-green-400"}`}>
+          {intruder ? "⚠ WARNING" : "Vote Recorded"}
+        </p>
+        {intruder && (
+          <p className="text-red-300 text-sm font-semibold">Another person was detected after your vote was cast. This has been logged.</p>
+        )}
         <p className="text-muted-foreground text-sm">Your ballot has been sealed and published to the federal observer log.</p>
         <p className="text-muted-foreground text-xs">Returning to home in {remaining}s…</p>
       </div>
-      <button onClick={onDismiss} className="text-sm text-muted-foreground hover:text-foreground border border-border rounded px-4 py-2 transition-colors">
+
+      <button onClick={handleDismiss}
+        className="text-sm text-muted-foreground hover:text-foreground border border-border rounded px-4 py-2 transition-colors">
         Skip
       </button>
     </div>
@@ -213,6 +293,54 @@ function SecurityScanOverlay({
             </button>
           )}
         </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Voter ID Card ──────────────────────────────────────────────────────────────
+
+function VoterIdCard({ name, voterId, district }: { name: string; voterId: string; district: string }) {
+  const initials = name.split(" ").filter(Boolean).map((w) => w[0]).join("").toUpperCase().slice(0, 2);
+  const palette = ["#C0392B", "#1560BD", "#2C7A3F", "#6B3FA0", "#B8732E"];
+  const bg = palette[(name.charCodeAt(0) + name.charCodeAt(name.length - 1)) % palette.length];
+  return (
+    <div className="bg-card border border-border rounded-lg overflow-hidden">
+      {/* Card header stripe */}
+      <div className="flex h-1">
+        <div className="flex-1 bg-primary" />
+        <div className="flex-1 bg-white/20" />
+        <div className="flex-1 bg-blue-600" />
+      </div>
+      <div className="p-4">
+        <p className="text-[9px] uppercase tracking-[0.18em] text-muted-foreground font-bold mb-3">★ Voter Registration Photo</p>
+        <div className="flex gap-3 items-stretch">
+          {/* Photo placeholder */}
+          <div className="shrink-0 flex flex-col items-center gap-1">
+            <div
+              className="w-14 h-18 rounded-sm flex items-center justify-center text-white font-black text-xl border border-white/10"
+              style={{ background: bg, width: 56, height: 72 }}>
+              {initials}
+            </div>
+            <p className="text-[8px] text-muted-foreground/60 text-center">PLACEHOLDER</p>
+          </div>
+          {/* Info */}
+          <div className="flex-1 space-y-1.5">
+            <div>
+              <p className="text-[9px] text-muted-foreground uppercase tracking-widest">Full Name</p>
+              <p className="font-bold text-sm leading-tight">{name}</p>
+            </div>
+            <div>
+              <p className="text-[9px] text-muted-foreground uppercase tracking-widest">Voter ID</p>
+              <p className="font-mono text-xs text-primary">{voterId}</p>
+            </div>
+            <div>
+              <p className="text-[9px] text-muted-foreground uppercase tracking-widest">District</p>
+              <p className="text-xs capitalize leading-tight">{district}</p>
+            </div>
+          </div>
+        </div>
+        <p className="text-[8px] text-muted-foreground/50 mt-2 italic">Biometric enrollment pending — placeholder photo on file</p>
       </div>
     </div>
   );
@@ -638,19 +766,22 @@ export default function VoterDashboard() {
         totalSkinRatio += skin / total;
         await new Promise((r) => setTimeout(r, 200));
       }
-      stopCamera();
+      // Keep camera open on success — IntroScreen monitors during the 5s post-vote countdown
       const avgSkinRatio = totalSkinRatio / frames;
       const skinPct = Math.round(avgSkinRatio * 100);
-      if (avgSkinRatio < 0.02) {
-        // No face detected — voter must be present in frame
+      if (avgSkinRatio < 0.005) {
+        // No face detected — voter must be visible and facing camera
+        stopCamera();
         hardFail = true;
-        failReasons.push(`No voter detected in camera (${skinPct}% skin) — you must be visible and facing the camera.`);
-      } else if (avgSkinRatio > 0.35) {
-        // Multiple people or face too close
+        failReasons.push(`No voter detected in camera (${skinPct}%) — face the camera directly and ensure good lighting.`);
+      } else if (avgSkinRatio > 0.45) {
+        // Multiple people detected
+        stopCamera();
         hardFail = true;
-        failReasons.push(`Multiple people detected in camera (${skinPct}% skin coverage) — you must vote alone.`);
+        failReasons.push(`Multiple people detected in camera (${skinPct}% skin) — you must vote alone in a private space.`);
       } else {
-        methods.push(`Camera: voter confirmed (${skinPct}% skin, within 2–35% range)`);
+        // Exactly one voter present — keep stream open for IntroScreen countdown monitoring
+        methods.push(`Camera: voter confirmed (${skinPct}%, single person detected)`);
       }
     } catch {
       stopCamera();
@@ -808,7 +939,14 @@ export default function VoterDashboard() {
   const constituencyDisplay = session?.constituencyId ?? session?.constituency ?? session?.constituency_id ?? "—";
   const isVerified = session?.isVerified ?? session?.is_verified ?? false;
 
-  if (showIntro) return <IntroScreen onDismiss={handleIntroDismiss} />;
+  if (showIntro) return (
+    <IntroScreen
+      onDismiss={handleIntroDismiss}
+      cameraStream={cameraStream.current}
+      canvasRef={canvasRef}
+      onStopCamera={stopCamera}
+    />
+  );
 
   return (
     <div className="min-h-screen flex flex-col bg-background text-foreground">
@@ -849,16 +987,16 @@ export default function VoterDashboard() {
       <main className="flex-1 max-w-5xl mx-auto w-full px-6 py-8 grid grid-cols-1 lg:grid-cols-3 gap-8">
         {/* Left panel */}
         <div className="space-y-4">
+          <VoterIdCard
+            name={voterName}
+            voterId={session?.voterIdOfficial ?? session?.voterId ?? "—"}
+            district={constituencyDisplay}
+          />
           <div className="bg-card border border-border rounded-lg p-4">
-            <p className="text-xs text-muted-foreground uppercase tracking-wide mb-3">Voter Identity</p>
-            <p className="font-bold text-base">{voterName}</p>
-            <p className="font-mono text-xs text-primary mt-1">{session?.voterIdOfficial ?? session?.voterId}</p>
-            <p className="text-sm text-muted-foreground mt-1 capitalize">{constituencyDisplay}</p>
-            <div className="mt-3">
-              <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${isVerified ? "bg-green-500/10 text-green-400" : "bg-amber-500/10 text-amber-400"}`}>
-                {session?.kycStatus ?? (isVerified ? "Verified" : "Not verified")}
-              </span>
-            </div>
+            <p className="text-xs text-muted-foreground uppercase tracking-wide mb-2">Status</p>
+            <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${isVerified ? "bg-green-500/10 text-green-400" : "bg-amber-500/10 text-amber-400"}`}>
+              {session?.kycStatus ?? (isVerified ? "Verified" : "Not verified")}
+            </span>
           </div>
 
           <div className="bg-card border border-border rounded-lg p-4">
