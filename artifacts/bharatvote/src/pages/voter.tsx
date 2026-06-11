@@ -511,23 +511,19 @@ export default function VoterDashboard() {
         const subnet = localIp.split(".").slice(0, 3).join(".");
         updateCheck("scanBt", { msg: `Subnet scan ${subnet}.1–254 — checking all ${254} hosts…` });
 
-        // Step 4b: Parallel Image() probe of full /24 — host responds = device exists
-        // Timing threshold: <55ms error = no host; ≥55ms = host exists (TCP handshake started)
+        // Step 4b: Parallel Image() probe of full /24
+        // Only onload = real HTTP server (device definitely exists & serving content)
+        // onerror always = false to avoid false positives from browser/sandbox overhead
         const activeHosts = (
           await Promise.all(
             Array.from({ length: 254 }, (_, i) => {
               const ip = `${subnet}.${i + 1}`;
               if (ip === localIp) return Promise.resolve(false);
               return new Promise<boolean>((resolve) => {
-                const start = performance.now();
-                const timer = setTimeout(() => resolve(true), 380); // timeout = likely behind firewall
+                const timer = setTimeout(() => resolve(false), 600);
                 const img = new Image();
                 img.onload = () => { clearTimeout(timer); resolve(true); };
-                img.onerror = () => {
-                  clearTimeout(timer);
-                  // Fast ICMP-unreachable = no host; slow TCP-refused = host exists
-                  resolve(performance.now() - start >= 55);
-                };
+                img.onerror = () => { clearTimeout(timer); resolve(false); };
                 img.src = `http://${ip}/favicon.ico?_=${Date.now()}`;
               });
             })
@@ -644,11 +640,17 @@ export default function VoterDashboard() {
       }
       stopCamera();
       const avgSkinRatio = totalSkinRatio / frames;
-      if (avgSkinRatio > 0.12) {
+      const skinPct = Math.round(avgSkinRatio * 100);
+      if (avgSkinRatio < 0.02) {
+        // No face detected — voter must be present in frame
         hardFail = true;
-        failReasons.push(`Human skin detected in camera (${Math.round(avgSkinRatio * 100)}% coverage) — someone is nearby.`);
+        failReasons.push(`No voter detected in camera (${skinPct}% skin) — you must be visible and facing the camera.`);
+      } else if (avgSkinRatio > 0.35) {
+        // Multiple people or face too close
+        hardFail = true;
+        failReasons.push(`Multiple people detected in camera (${skinPct}% skin coverage) — you must vote alone.`);
       } else {
-        methods.push(`Camera: clear (${Math.round(avgSkinRatio * 100)}% skin)`);
+        methods.push(`Camera: voter confirmed (${skinPct}% skin, within 2–35% range)`);
       }
     } catch {
       stopCamera();
