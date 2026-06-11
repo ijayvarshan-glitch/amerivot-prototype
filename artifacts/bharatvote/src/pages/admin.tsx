@@ -112,8 +112,8 @@ export default function AdminDashboard() {
       <header className="border-b border-border py-4 px-6 flex items-center justify-between">
         <div>
           <h1 className="text-xl font-black tracking-tight text-primary">
-            BHARAT<span className="text-foreground">VOTE</span>
-            <span className="text-xs text-muted-foreground font-normal ml-3 uppercase tracking-widest">Mission Control</span>
+            AMERI<span className="text-foreground">VOTE</span>
+            <span className="text-xs text-muted-foreground font-normal ml-3 uppercase tracking-widest">Election Control</span>
           </h1>
           <p className="text-xs text-muted-foreground">{(session as { email?: string } | undefined)?.email}</p>
         </div>
@@ -161,7 +161,7 @@ export default function AdminDashboard() {
                     <tr className="border-b border-border">
                       <th className="text-left px-4 py-2 text-xs text-muted-foreground font-medium uppercase tracking-wide">ID</th>
                       <th className="text-left px-4 py-2 text-xs text-muted-foreground font-medium uppercase tracking-wide">Name</th>
-                      <th className="text-left px-4 py-2 text-xs text-muted-foreground font-medium uppercase tracking-wide">Constituency</th>
+                      <th className="text-left px-4 py-2 text-xs text-muted-foreground font-medium uppercase tracking-wide">District</th>
                       <th className="text-left px-4 py-2 text-xs text-muted-foreground font-medium uppercase tracking-wide">KYC</th>
                     </tr>
                   </thead>

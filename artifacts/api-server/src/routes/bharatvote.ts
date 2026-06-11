@@ -68,13 +68,13 @@ const router: IRouter = Router();
 // ── CONFIG ───────────────────────────────────────────────────────────────────
 const SESSION_TTL_MS = 20 * 60 * 1000;
 const AUTH_CENTER = {
-  latitude: Number(process.env["AUTH_CENTER_LAT"] ?? 12.9716),
-  longitude: Number(process.env["AUTH_CENTER_LNG"] ?? 77.5946),
+  latitude: Number(process.env["AUTH_CENTER_LAT"] ?? 38.9072),
+  longitude: Number(process.env["AUTH_CENTER_LNG"] ?? -77.0369),
 };
 const LOCATION_RADIUS_METERS = Number(process.env["LOCATION_RADIUS_METERS"] ?? 100000);
 
 const admins = new Map<string, string>([
-  ["commissioner@bharatvote.local", hashPassword("AdminPass#2026")],
+  ["director@amerivote.gov", hashPassword("Admin#Secure2026")],
 ]);
 
 const rateBuckets = new Map<string, number[]>();
@@ -92,24 +92,24 @@ function toConstituencyId(value: string): string {
 function bootstrapData() {
   if (dbGetElections().length === 0) {
     insertElection({
-      id: "lok-sabha-2026-demo",
-      title: "Lok Sabha Demo Election",
-      start_at: "2026-05-01T03:30:00.000Z",
-      end_at: "2026-12-31T12:30:00.000Z",
+      id: "us-midterm-2026-demo",
+      title: "2026 U.S. Midterm Primary Election",
+      start_at: "2026-05-01T12:00:00.000Z",
+      end_at: "2026-12-31T23:59:00.000Z",
       status: "Live",
-      constituencies: ["Delhi Central", "Mumbai North", "Bengaluru South"],
+      constituencies: ["California 12th District", "Texas 7th District", "New York 14th District"],
       candidates: [
-        { id: "c1", name: "Asha Rao", party: "People First", symbol: "PF" },
-        { id: "c2", name: "Kabir Mehta", party: "Civic Alliance", symbol: "CA" },
-        { id: "c3", name: "Nila Sen", party: "Future India", symbol: "FI" },
+        { id: "c1", name: "Margaret Collins", party: "Democratic Party", symbol: "D" },
+        { id: "c2", name: "Robert Hargrove", party: "Republican Party", symbol: "R" },
+        { id: "c3", name: "Diana Chen", party: "Independent Alliance", symbol: "I" },
       ],
     });
   }
   if (listVoters().length > 0) return;
   const seed: [string, string, string, string, string][] = [
-    ["VTR-100001", "Meera Sharma", "Delhi Central", "meera@example.local", "Vote@100001"],
-    ["VTR-100002", "Arjun Patel", "Mumbai North", "arjun@example.local", "Vote@100002"],
-    ["VTR-100003", "Isha Iyer", "Bengaluru South", "isha@example.local", "Vote@100003"],
+    ["VTR-100001", "James Carter", "California 12th District", "james@example.com", "Vote@100001"],
+    ["VTR-100002", "Sarah Mitchell", "Texas 7th District", "sarah@example.com", "Vote@100002"],
+    ["VTR-100003", "David Thompson", "New York 14th District", "david@example.com", "Vote@100003"],
   ];
   for (const [id, name, constituency, email, password] of seed) {
     const voter: Voter = {
@@ -298,7 +298,7 @@ async function createOtp({ purpose, recipient, subjectId }: { purpose: string; r
     if (!response.ok) throw new Error("OTP delivery provider failed");
     deliveryStatus = "webhook_sent";
   } else {
-    console.log(`[BharatVote OTP] ${purpose} for ${recipient}: ${otp}`);
+    console.log(`[AmeriVote OTP] ${purpose} for ${recipient}: ${otp}`);
   }
   insertOtp({
     id: randomUUID(),
@@ -537,7 +537,7 @@ router.post("/auth/voter", async (req: Request, res: Response) => {
       name: randomName,
       constituency: randomConstituency,
       constituency_id: randomConstituency,
-      email: `${rawId.toLowerCase().replace(/[^a-z0-9]/g, "")}@bharatvote.local`,
+      email: `${rawId.toLowerCase().replace(/[^a-z0-9]/g, "")}@amerivote.gov`,
       passwordHash: hashPassword(String(body.password)),
       authLevel: "password+otp",
       kycStatus: "verified",

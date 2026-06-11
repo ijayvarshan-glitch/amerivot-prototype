@@ -13,11 +13,11 @@ import { useLocation } from "wouter";
 
 type Tab = "voter" | "admin" | "register";
 
-function Shield() {
+function EagleSeal() {
   return (
-    <svg width="40" height="40" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
-      <path d="M20 4L34 10V22C34 29.7 27.8 36.4 20 38C12.2 36.4 6 29.7 6 22V10L20 4Z" fill="hsl(30,100%,60%)" fillOpacity="0.15" stroke="hsl(30,100%,60%)" strokeWidth="1.5"/>
-      <path d="M14 20L18 24L26 16" stroke="hsl(30,100%,60%)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
+    <svg width="42" height="42" viewBox="0 0 42 42" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <circle cx="21" cy="21" r="20" fill="hsl(0,76%,48%)" fillOpacity="0.12" stroke="hsl(0,76%,48%)" strokeWidth="1.5"/>
+      <text x="21" y="27" textAnchor="middle" fontSize="20" fill="hsl(0,76%,48%)">★</text>
     </svg>
   );
 }
@@ -131,16 +131,16 @@ export default function Home() {
     });
   };
 
-  const constituencies = ["Delhi Central", "Mumbai North", "Bengaluru South", "Chennai East", "Kolkata West", "Hyderabad Central"];
+  const constituencies = ["California 12th District", "Texas 7th District", "New York 14th District", "Florida 10th District", "Illinois 5th District", "Pennsylvania 3rd District"];
 
   return (
     <div className="min-h-screen flex flex-col bg-background text-foreground">
       <header className="border-b border-border py-4 px-6">
         <div className="max-w-7xl mx-auto flex items-center gap-3">
-          <Shield />
+          <EagleSeal />
           <div>
-            <h1 className="text-2xl font-black tracking-tight text-primary">BHARAT<span className="text-foreground">VOTE</span></h1>
-            <p className="text-xs text-muted-foreground tracking-widest uppercase">National Digital Election Platform</p>
+            <h1 className="text-2xl font-black tracking-tight text-primary">AMERI<span className="text-foreground">VOTE</span></h1>
+            <p className="text-xs text-muted-foreground tracking-widest uppercase">Federal Digital Voting System</p>
           </div>
         </div>
       </header>
@@ -148,8 +148,8 @@ export default function Home() {
       <main className="flex-1 max-w-7xl mx-auto w-full px-6 py-12 grid grid-cols-1 lg:grid-cols-2 gap-12 items-start">
         <div className="space-y-8">
           <div>
-            <h2 className="text-4xl font-extrabold tracking-tight leading-tight">Secure.<br />Transparent.<br />Civic.</h2>
-            <p className="mt-4 text-muted-foreground max-w-sm">India's digital election platform with GPS-verified polling, zero-knowledge ballot secrecy, and immutable audit logs.</p>
+            <h2 className="text-4xl font-extrabold tracking-tight leading-tight">Secure.<br />Transparent.<br />American.</h2>
+            <p className="mt-4 text-muted-foreground max-w-sm">America's federal digital voting system with GPS-verified polling, zero-knowledge ballot secrecy, and immutable audit logs.</p>
           </div>
 
           <div className="space-y-3">
@@ -193,9 +193,9 @@ export default function Home() {
 
           <div className="bg-card/50 border border-border rounded-lg p-4 text-xs text-muted-foreground space-y-1">
             <p className="font-medium text-foreground text-sm mb-2">Demo credentials</p>
-            <p>Voter: <span className="font-mono text-primary">VTR-100001</span> / <span className="font-mono text-primary">Vote@100001</span></p>
-            <p>Voter: <span className="font-mono text-primary">VTR-100002</span> / <span className="font-mono text-primary">Vote@100002</span></p>
-            <p>Admin: <span className="font-mono text-primary">commissioner@bharatvote.local</span> / <span className="font-mono text-primary">AdminPass#2026</span></p>
+            <p>Voter: <span className="font-mono text-primary">VTR-100001</span> / <span className="font-mono text-primary">Vote@100001</span> — James Carter, CA-12</p>
+            <p>Voter: <span className="font-mono text-primary">VTR-100002</span> / <span className="font-mono text-primary">Vote@100002</span> — Sarah Mitchell, TX-07</p>
+            <p>Admin: <span className="font-mono text-primary">director@amerivote.gov</span> / <span className="font-mono text-primary">Admin#Secure2026</span></p>
             <p className="pt-1">OTP codes appear in the form after clicking Send OTP (dev mode).</p>
           </div>
         </div>
@@ -239,7 +239,7 @@ export default function Home() {
                 </div>
                 <button type="submit" disabled={loginVoter.isPending}
                   className="w-full bg-primary text-primary-foreground font-semibold py-2.5 rounded text-sm hover:bg-primary/90 transition-colors disabled:opacity-60">
-                  {loginVoter.isPending ? "Authenticating..." : "Access Secure Ballot"}
+                  {loginVoter.isPending ? "Authenticating..." : "Access My Ballot"}
                 </button>
               </form>
             )}
@@ -248,7 +248,7 @@ export default function Home() {
               <form onSubmit={handleAdminLogin} className="space-y-4">
                 <div>
                   <label className="block text-xs font-medium text-muted-foreground mb-1 uppercase tracking-wide">Admin Email</label>
-                  <input value={adminEmail} onChange={(e) => setAdminEmail(e.target.value)} placeholder="commissioner@bharatvote.local"
+                  <input value={adminEmail} onChange={(e) => setAdminEmail(e.target.value)} placeholder="director@amerivote.gov"
                     className="w-full bg-background border border-input rounded px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-ring" />
                 </div>
                 <div>
@@ -273,7 +273,7 @@ export default function Home() {
                 </div>
                 <button type="submit" disabled={loginAdmin.isPending}
                   className="w-full bg-primary text-primary-foreground font-semibold py-2.5 rounded text-sm hover:bg-primary/90 transition-colors disabled:opacity-60">
-                  {loginAdmin.isPending ? "Authenticating..." : "Access Mission Control"}
+                  {loginAdmin.isPending ? "Authenticating..." : "Access Election Control"}
                 </button>
               </form>
             )}
@@ -287,7 +287,7 @@ export default function Home() {
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-muted-foreground mb-1 uppercase tracking-wide">Full Name</label>
-                  <input value={regForm.name} onChange={(e) => setRegForm({ ...regForm, name: e.target.value })} placeholder="As per voter card"
+                  <input value={regForm.name} onChange={(e) => setRegForm({ ...regForm, name: e.target.value })} placeholder="As per government ID"
                     className="w-full bg-background border border-input rounded px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-ring" />
                 </div>
                 <div>
@@ -301,10 +301,10 @@ export default function Home() {
                     className="w-full bg-background border border-input rounded px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-ring" />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-muted-foreground mb-1 uppercase tracking-wide">Constituency</label>
+                  <label className="block text-xs font-medium text-muted-foreground mb-1 uppercase tracking-wide">Congressional District</label>
                   <select value={regForm.constituency_id} onChange={(e) => setRegForm({ ...regForm, constituency_id: e.target.value })}
                     className="w-full bg-background border border-input rounded px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-ring">
-                    <option value="">Select constituency...</option>
+                    <option value="">Select district...</option>
                     {constituencies.map((c) => <option key={c} value={c.toLowerCase().replace(/\s+/g, "-")}>{c}</option>)}
                   </select>
                 </div>

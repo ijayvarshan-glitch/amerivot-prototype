@@ -101,7 +101,7 @@ function IntroScreen({ onDismiss }: { onDismiss: () => void }) {
       </svg>
       <div className="text-center space-y-2">
         <p className="text-green-400 font-bold text-xl">Vote Recorded</p>
-        <p className="text-muted-foreground text-sm">Your ballot has been sealed and published to the observer log.</p>
+        <p className="text-muted-foreground text-sm">Your ballot has been sealed and published to the federal observer log.</p>
         <p className="text-muted-foreground text-xs">Returning to home in {remaining}s…</p>
       </div>
       <button onClick={onDismiss} className="text-sm text-muted-foreground hover:text-foreground border border-border rounded px-4 py-2 transition-colors">
@@ -120,7 +120,7 @@ function ReceiptView({ data, onClose }: { data: ReceiptData; onClose: () => void
         <div className="border-b border-border px-6 py-4 text-center">
           <div className="text-green-400 text-3xl mb-2">✓</div>
           <h2 className="font-bold text-xl tracking-tight text-green-400">Ballot Accepted</h2>
-          <p className="text-xs text-muted-foreground mt-1">Your vote has been recorded and published to the observer log.</p>
+          <p className="text-xs text-muted-foreground mt-1">Your vote has been securely recorded and published to the federal observer log.</p>
         </div>
         <div className="p-6 space-y-3">
           <div>
@@ -695,8 +695,8 @@ export default function VoterDashboard() {
 
       <header className="border-b border-border py-4 px-6 flex items-center justify-between">
         <div>
-          <h1 className="text-xl font-black tracking-tight text-primary">BHARAT<span className="text-foreground">VOTE</span></h1>
-          <p className="text-xs text-muted-foreground">Secure Voter Portal</p>
+          <h1 className="text-xl font-black tracking-tight text-primary">AMERI<span className="text-foreground">VOTE</span></h1>
+          <p className="text-xs text-muted-foreground">Federal Voter Portal</p>
         </div>
         <button onClick={() => logout.mutate()}
           className="text-sm text-muted-foreground hover:text-foreground border border-border rounded px-3 py-1.5 hover:bg-card transition-colors">
@@ -798,7 +798,7 @@ export default function VoterDashboard() {
                   {castVote.isPending ? "Casting…" : "Cast Ballot"}
                 </button>
                 <p className="text-xs text-muted-foreground text-center">
-                  GPS, Bluetooth, camera and audio will be verified before your vote is recorded.
+                  GPS location, Bluetooth, camera, and microphone will be verified before your vote is cast.
                 </p>
               </div>
             </div>
