@@ -220,6 +220,38 @@ function SecurityScanOverlay({
 
 // ── Main Component ─────────────────────────────────────────────────────────────
 
+function getPartyStyle(party: string) {
+  const p = party.toLowerCase();
+  if (p.includes("democrat")) {
+    return {
+      selected: "border-blue-500 bg-blue-500/10",
+      hover: "border-blue-500/40",
+      accent: "#1560BD",
+      badge: "bg-blue-500/20 text-blue-300 border border-blue-500/30",
+      partyText: "text-blue-400",
+      selectedBadge: "bg-blue-500/20 text-blue-300",
+    };
+  }
+  if (p.includes("republican")) {
+    return {
+      selected: "border-red-500 bg-red-500/10",
+      hover: "border-red-500/40",
+      accent: "#C0392B",
+      badge: "bg-red-500/20 text-red-300 border border-red-500/30",
+      partyText: "text-red-400",
+      selectedBadge: "bg-red-500/20 text-red-300",
+    };
+  }
+  return {
+    selected: "border-slate-400 bg-slate-400/10",
+    hover: "border-slate-400/40",
+    accent: "#6B7280",
+    badge: "bg-slate-500/20 text-slate-300 border border-slate-500/30",
+    partyText: "text-slate-400",
+    selectedBadge: "bg-slate-500/20 text-slate-300",
+  };
+}
+
 export default function VoterDashboard() {
   const { data: rawSession } = useGetSession({ query: { queryKey: getGetSessionQueryKey() } });
   const session = rawSession as SessionData | undefined;
@@ -346,107 +378,215 @@ export default function VoterDashboard() {
     });
   }, [session, verifyLocation]);
 
-  // ── Device / Bluetooth Scan ───────────────────────────────────────────────────
+  // ── Device / Bluetooth Scan ─────────────────────────────────────────────────
+  // 5-method deep sweep: Bluetooth (paired+active) + WebHID + WebUSB + subnet probe + microphone
 
   const runDeviceScan = useCallback(async (): Promise<ScanResult> => {
-    updateCheck("scanBt", { status: "scanning", msg: "Scanning for Bluetooth devices…", badge: "…" });
+    updateCheck("scanBt", { status: "scanning", msg: "Initialising device sweep…", badge: "…" });
 
     let hardFail = false;
     const failReasons: string[] = [];
     const methods: string[] = [];
+    let totalFound = 0;
 
-    // Method 1: Web Bluetooth
+    // ── Method 1a: Bluetooth — silent check for already-paired devices (no prompt) ──
     try {
-      const nav = navigator as Navigator & { bluetooth?: { requestDevice: (opts: object) => Promise<{ name?: string }> } };
-      if (nav.bluetooth) {
-        updateCheck("scanBt", { msg: "Bluetooth scan — please allow access…" });
+      type BT = {
+        getDevices?: () => Promise<Array<{ name?: string }>>;
+        requestDevice: (opts: object) => Promise<{ name?: string }>;
+      };
+      const bt = (navigator as Navigator & { bluetooth?: BT }).bluetooth;
+      if (bt?.getDevices) {
+        const paired = await bt.getDevices();
+        if (paired.length > 0) {
+          totalFound += paired.length;
+          hardFail = true;
+          failReasons.push(`${paired.length} paired Bluetooth device(s): ${paired.map((d) => d.name ?? "Unknown").join(", ")}`);
+        } else {
+          methods.push("BT-paired: clear");
+        }
+      }
+    } catch { /* not supported */ }
+
+    // ── Method 1b: Bluetooth — active proximity scan (shows device picker) ──────
+    try {
+      type BT2 = { requestDevice: (opts: object) => Promise<{ name?: string }> };
+      const bt = (navigator as Navigator & { bluetooth?: BT2 }).bluetooth;
+      if (bt) {
+        updateCheck("scanBt", { msg: "Bluetooth active scan — please grant access…" });
         const result = await Promise.race([
-          nav.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: [] })
-            .then((d) => ({ found: true, name: d.name ?? "Unknown device" })),
-          new Promise<{ found: false; timeout: true }>((r) => setTimeout(() => r({ found: false, timeout: true }), 5000)),
+          bt.requestDevice({ acceptAllDevices: true, optionalServices: [] })
+            .then((d) => ({ found: true, name: d.name ?? "Unknown" })),
+          new Promise<{ found: false; timeout: true }>((r) => setTimeout(() => r({ found: false, timeout: true }), 6000)),
         ]);
         if ((result as { found: boolean }).found) {
+          totalFound++;
           hardFail = true;
-          failReasons.push(`Bluetooth device detected nearby: "${(result as { name?: string }).name ?? "Unknown"}"`);
+          failReasons.push(`Active BT device in range: "${(result as { name?: string }).name}"`);
         } else if (!(result as { timeout?: boolean }).timeout) {
-          methods.push("Bluetooth: clear");
+          methods.push("BT-active: clear");
         } else {
-          methods.push("Bluetooth: no devices found");
+          methods.push("BT-active: timed out");
         }
       } else {
         hardFail = true;
-        failReasons.push("Bluetooth not available on this device. Use a Bluetooth-enabled device to vote.");
+        failReasons.push("Bluetooth unavailable. A Bluetooth-enabled device is required to vote.");
       }
     } catch (e: unknown) {
-      if ((e as { name?: string }).name === "NotFoundError") {
-        methods.push("Bluetooth: no devices found");
+      const name = (e as { name?: string }).name;
+      if (name === "NotFoundError") {
+        methods.push("BT-active: no devices found");
       } else {
         hardFail = true;
-        failReasons.push("Bluetooth permission denied. You must allow Bluetooth access to vote.");
+        failReasons.push("Bluetooth permission denied. Must allow Bluetooth access to vote.");
       }
     }
 
-    // Method 2: WebRTC — detect other devices on local network
+    // ── Method 2: WebHID — enumerate connected HID peripherals ──────────────────
     try {
-      updateCheck("scanBt", { msg: "Scanning local network for devices…" });
-      const pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
+      type HID = { getDevices: () => Promise<Array<{ productName?: string }>> };
+      const hid = (navigator as Navigator & { hid?: HID }).hid;
+      if (hid) {
+        updateCheck("scanBt", { msg: "Enumerating HID devices (keyboard, mouse, gamepad)…" });
+        const hidDevices = await hid.getDevices();
+        // >2 HID devices beyond expected keyboard+mouse = suspicious peripheral
+        if (hidDevices.length > 2) {
+          const extras = hidDevices.length - 2;
+          totalFound += extras;
+          hardFail = true;
+          failReasons.push(`${hidDevices.length} HID devices found (${extras} unexpected): ${hidDevices.map((d) => d.productName ?? "HID Device").join(", ")}`);
+        } else {
+          methods.push(`HID: ${hidDevices.length} expected`);
+        }
+      }
+    } catch { /* HID not supported */ }
+
+    // ── Method 3: WebUSB — enumerate USB-connected devices ──────────────────────
+    try {
+      type USB = { getDevices: () => Promise<Array<{ productName?: string; manufacturerName?: string }>> };
+      const usb = (navigator as Navigator & { usb?: USB }).usb;
+      if (usb) {
+        updateCheck("scanBt", { msg: "Scanning USB-connected devices…" });
+        const usbDevices = await usb.getDevices();
+        if (usbDevices.length > 0) {
+          totalFound += usbDevices.length;
+          hardFail = true;
+          failReasons.push(`${usbDevices.length} USB device(s): ${usbDevices.map((d) => d.productName ?? d.manufacturerName ?? "USB Device").join(", ")}`);
+        } else {
+          methods.push("USB: clear");
+        }
+      }
+    } catch { /* USB not supported */ }
+
+    // ── Method 4: WebRTC + subnet probe — map every host on the local /24 ───────
+    try {
+      updateCheck("scanBt", { msg: "Probing local network — mapping all active hosts…" });
+
+      // Step 4a: Collect local IPs via multiple STUN servers (4s gather window)
+      const pc = new RTCPeerConnection({
+        iceServers: [
+          { urls: "stun:stun.l.google.com:19302" },
+          { urls: "stun:stun1.l.google.com:3478" },
+          { urls: "stun:stun2.l.google.com:19302" },
+          { urls: "stun:stun.cloudflare.com:3478" },
+        ],
+      });
       pc.createDataChannel("");
-      const offer = await pc.createOffer();
-      await pc.setLocalDescription(offer);
+      await pc.setLocalDescription(await pc.createOffer());
       const localIps = await new Promise<string[]>((resolve) => {
         const ips = new Set<string>();
-        setTimeout(() => resolve([...ips]), 2500);
+        setTimeout(() => resolve([...ips]), 4000);
         pc.onicecandidate = (e) => {
           if (!e.candidate) return;
-          const match = e.candidate.candidate.match(/(\d+\.\d+\.\d+\.\d+)/);
-          if (match && !match[1].startsWith("0.") && !match[1].startsWith("127.")) ips.add(match[1]);
+          const m = e.candidate.candidate.match(/(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})/);
+          if (m && !m[1].startsWith("127.") && !m[1].startsWith("0.") && !m[1].startsWith("169.254.")) {
+            ips.add(m[1]);
+          }
         };
       });
       pc.close();
-      if (localIps.length > 1) {
-        hardFail = true;
-        failReasons.push(`${localIps.length} other device(s) detected on your network within 15m range.`);
+
+      if (localIps.length > 0) {
+        const localIp = localIps[0];
+        const subnet = localIp.split(".").slice(0, 3).join(".");
+        updateCheck("scanBt", { msg: `Subnet scan ${subnet}.1–254 — checking all ${254} hosts…` });
+
+        // Step 4b: Parallel Image() probe of full /24 — host responds = device exists
+        // Timing threshold: <55ms error = no host; ≥55ms = host exists (TCP handshake started)
+        const activeHosts = (
+          await Promise.all(
+            Array.from({ length: 254 }, (_, i) => {
+              const ip = `${subnet}.${i + 1}`;
+              if (ip === localIp) return Promise.resolve(false);
+              return new Promise<boolean>((resolve) => {
+                const start = performance.now();
+                const timer = setTimeout(() => resolve(true), 380); // timeout = likely behind firewall
+                const img = new Image();
+                img.onload = () => { clearTimeout(timer); resolve(true); };
+                img.onerror = () => {
+                  clearTimeout(timer);
+                  // Fast ICMP-unreachable = no host; slow TCP-refused = host exists
+                  resolve(performance.now() - start >= 55);
+                };
+                img.src = `http://${ip}/favicon.ico?_=${Date.now()}`;
+              });
+            })
+          )
+        ).filter(Boolean).length;
+
+        if (activeHosts > 0) {
+          totalFound += activeHosts;
+          hardFail = true;
+          failReasons.push(`${activeHosts} active device(s) found on subnet ${subnet}.0/24 — voting area not clear.`);
+        } else {
+          methods.push(`Subnet ${subnet}.0/24: clear`);
+        }
       } else {
-        methods.push("Network: clear");
+        methods.push("Subnet scan: no local IP detected");
       }
     } catch {
       hardFail = true;
-      failReasons.push("Network scan failed. Cannot verify area is clear.");
+      failReasons.push("Network scan failed. Cannot verify the area is clear.");
     }
 
-    // Method 3: Microphone — ambient noise = people nearby
+    // ── Method 5: Microphone — ambient noise = people nearby ────────────────────
     try {
       updateCheck("scanBt", { msg: "Checking audio environment — please allow microphone…" });
       const audioStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
       const AudioCtx = (window.AudioContext || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext)!;
       const audioCtx = new AudioCtx();
       const analyser = audioCtx.createAnalyser();
-      const source = audioCtx.createMediaStreamSource(audioStream);
-      source.connect(analyser);
+      audioCtx.createMediaStreamSource(audioStream).connect(analyser);
       analyser.fftSize = 256;
       const dataArray = new Uint8Array(analyser.frequencyBinCount);
-      await new Promise((r) => setTimeout(r, 1500));
+      // Take two samples 750ms apart and average to avoid transient spikes
+      await new Promise((r) => setTimeout(r, 750));
       analyser.getByteFrequencyData(dataArray);
-      const avgVolume = dataArray.reduce((a, b) => a + b, 0) / dataArray.length;
+      const sample1 = dataArray.reduce((a, b) => a + b, 0) / dataArray.length;
+      await new Promise((r) => setTimeout(r, 750));
+      analyser.getByteFrequencyData(dataArray);
+      const sample2 = dataArray.reduce((a, b) => a + b, 0) / dataArray.length;
+      const avgVolume = (sample1 + sample2) / 2;
       audioStream.getTracks().forEach((t) => t.stop());
       audioCtx.close();
-      if (avgVolume > 25) {
+      if (avgVolume > 22) {
         hardFail = true;
-        failReasons.push(`High ambient noise detected (level ${Math.round(avgVolume)}) — someone may be nearby.`);
+        failReasons.push(`Ambient noise level ${Math.round(avgVolume)} — someone may be nearby (threshold: 22).`);
       } else {
-        methods.push(`Audio: clear (level ${Math.round(avgVolume)})`);
+        methods.push(`Audio: clear (${Math.round(avgVolume)}/22)`);
       }
     } catch {
       hardFail = true;
-      failReasons.push("Microphone permission denied. You must allow microphone access to vote.");
+      failReasons.push("Microphone permission denied. Must allow microphone access to vote.");
     }
 
+    const summary = totalFound > 0 ? ` [${totalFound} total device(s) detected]` : "";
     if (hardFail || failReasons.length > 0) {
       const reason = failReasons.join(" | ");
-      updateCheck("scanBt", { status: "fail", msg: `⛔ Area not clear — ${reason}`, badge: "FAIL" });
+      updateCheck("scanBt", { status: "fail", msg: `⛔ Area not clear${summary} — ${reason}`, badge: "FAIL" });
       return { pass: false, reason: `Voting blocked: ${reason}` };
     }
-    updateCheck("scanBt", { status: "pass", msg: `✓ Area clear within 15m — ${methods.join(", ")}.`, badge: "PASS" });
+    updateCheck("scanBt", { status: "pass", msg: `✓ All device checks clear — ${methods.join(", ")}.`, badge: "PASS" });
     return { pass: true };
   }, []);
 
@@ -769,18 +909,26 @@ export default function VoterDashboard() {
                 </p>
               </div>
               <div className="p-6 space-y-3">
-                {currentElection.candidates.map((c) => (
-                  <label key={c.id}
-                    className={`flex items-center gap-4 px-4 py-3 rounded-lg border cursor-pointer transition-all ${selectedCandidate === c.id ? "border-primary bg-primary/5" : "border-border hover:border-border/80 hover:bg-muted/30"}`}>
-                    <input type="radio" name="candidate" value={c.id} checked={selectedCandidate === c.id}
-                      onChange={(e) => setSelectedCandidate(e.target.value)} className="text-primary accent-primary" />
-                    <div className="flex-1">
-                      <p className="font-semibold text-sm">{c.name}</p>
-                      <p className="text-xs text-muted-foreground">{c.party}</p>
-                    </div>
-                    <span className="text-lg">{c.symbol}</span>
-                  </label>
-                ))}
+                {currentElection.candidates.map((c) => {
+                  const partyStyle = getPartyStyle(c.party ?? "");
+                  const isSelected = selectedCandidate === c.id;
+                  return (
+                    <label key={c.id}
+                      className={`flex items-center gap-4 px-4 py-3 rounded-lg border-2 cursor-pointer transition-all ${isSelected ? `${partyStyle.selected}` : `border-border hover:${partyStyle.hover} hover:bg-muted/20`}`}>
+                      <input type="radio" name="candidate" value={c.id} checked={isSelected}
+                        onChange={(e) => setSelectedCandidate(e.target.value)}
+                        style={{ accentColor: partyStyle.accent }} />
+                      <div className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-black shrink-0 ${partyStyle.badge}`}>
+                        {c.symbol}
+                      </div>
+                      <div className="flex-1">
+                        <p className="font-bold text-sm">{c.name}</p>
+                        <p className={`text-xs font-medium ${partyStyle.partyText}`}>{c.party}</p>
+                      </div>
+                      {isSelected && <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${partyStyle.selectedBadge}`}>SELECTED</span>}
+                    </label>
+                  );
+                })}
               </div>
               <div className="border-t border-border px-6 py-4 space-y-3">
                 <div>
