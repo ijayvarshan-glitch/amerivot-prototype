@@ -248,28 +248,37 @@ function ReceiptView({ data, onClose }: { data: ReceiptData; onClose: () => void
 // ── Security Scan Overlay ──────────────────────────────────────────────────────
 
 function SecurityScanOverlay({
-  checks, onCancel, onProceed, isComplete, canProceed, scanResultMsg,
+  checks, onCancel, onProceed, onRetry, isComplete, canProceed, scanResultMsg, proceedLabel = "Begin Voting",
 }: {
   checks: ScanCheck[];
   onCancel: () => void;
   onProceed: () => void;
+  onRetry?: () => void;
   isComplete: boolean;
   canProceed: boolean;
   scanResultMsg: string;
+  proceedLabel?: string;
 }) {
   return (
-    <div className="fixed inset-0 bg-black/85 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-      <div className="bg-card border border-border rounded-xl shadow-2xl w-full max-w-lg">
+    <div className="fixed inset-0 bg-black/90 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+      <div className="bg-card border-2 border-border rounded-xl shadow-2xl w-full max-w-lg">
+        {/* Header stripe */}
+        <div className="flex h-1 rounded-t-xl overflow-hidden">
+          <div className="flex-1 bg-primary" /><div className="flex-1 bg-white/20" /><div className="flex-1 bg-blue-600" />
+        </div>
         <div className="border-b border-border px-6 py-4">
-          <h2 className="font-bold text-lg tracking-tight">Security Scan</h2>
-          <p className="text-xs text-muted-foreground mt-0.5">Verifying voting environment integrity before ballot submission</p>
+          <div className="flex items-center gap-2">
+            <span className="text-primary text-lg">🛡</span>
+            <div>
+              <h2 className="font-black text-lg tracking-tight">Pre-Vote Security Scan</h2>
+              <p className="text-xs text-muted-foreground mt-0.5">Verifying your voting environment — this runs automatically on login and throughout your session</p>
+            </div>
+          </div>
         </div>
         <div className="p-6 space-y-4">
           {checks.map((check) => (
             <div key={check.id} className="flex items-start gap-3">
-              <div className="mt-0.5 shrink-0">
-                <ScanBadge badge={check.badge} status={check.status} />
-              </div>
+              <div className="mt-0.5 shrink-0"><ScanBadge badge={check.badge} status={check.status} /></div>
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-semibold">{check.label}</p>
                 <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">{check.msg}</p>
@@ -286,10 +295,16 @@ function SecurityScanOverlay({
           <button onClick={onCancel} className="px-4 py-2 text-sm text-muted-foreground hover:text-foreground transition-colors">
             Cancel
           </button>
+          {isComplete && !canProceed && onRetry && (
+            <button onClick={onRetry}
+              className="px-5 py-2 bg-muted text-foreground text-sm font-bold rounded hover:bg-muted/80 transition-colors tracking-wide uppercase">
+              Retry Scan
+            </button>
+          )}
           {isComplete && canProceed && (
             <button onClick={onProceed}
               className="px-5 py-2 bg-primary text-primary-foreground text-sm font-bold rounded hover:bg-primary/90 transition-colors tracking-wide uppercase">
-              Submit Ballot
+              ★ {proceedLabel} ★
             </button>
           )}
         </div>
@@ -411,6 +426,15 @@ export default function VoterDashboard() {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
+  // Continuous monitoring refs/state
+  const initialScanDone = useRef(false);
+  const monitorIntervalRef = useRef<number | null>(null);
+  const livePreviewRef = useRef<HTMLVideoElement>(null);
+  const [scanPassed, setScanPassed] = useState(false);
+  const [liveMonitor, setLiveMonitor] = useState<{ camera: "ok" | "warn" | "fail" | "pending"; audio: "ok" | "warn" | "fail" | "pending" }>({
+    camera: "pending", audio: "pending",
+  });
+
   // Auto-select first active election
   useEffect(() => {
     if (!selectedElection && elections.length > 0) {
@@ -427,6 +451,26 @@ export default function VoterDashboard() {
       setSelectedCandidate(election.candidates[idx].id);
     }
   }, [selectedElection, elections]);
+
+  // Auto-start security scan the moment voter session is confirmed
+  useEffect(() => {
+    const s = session as SessionData | undefined;
+    if (s?.authenticated && !initialScanDone.current) {
+      initialScanDone.current = true;
+      void autoStartScan();
+    }
+  // autoStartScan is stable (defined below with useCallback)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [(session as SessionData | undefined)?.authenticated]);
+
+  // Attach camera stream to live preview panel once scan passes
+  useEffect(() => {
+    if (scanPassed && cameraStream.current && livePreviewRef.current) {
+      livePreviewRef.current.srcObject = cameraStream.current;
+      livePreviewRef.current.play().catch(() => {});
+    }
+  }, [scanPassed]);
+
 
   const logout = useLogout({
     mutation: {
@@ -724,6 +768,14 @@ export default function VoterDashboard() {
     if (videoRef.current) videoRef.current.srcObject = null;
   }, []);
 
+  // Cleanup camera + monitor on page leave — placed after stopCamera declaration
+  useEffect(() => {
+    return () => {
+      stopCamera();
+      if (monitorIntervalRef.current !== null) window.clearInterval(monitorIntervalRef.current);
+    };
+  }, [stopCamera]);
+
   const runCameraScan = useCallback(async (): Promise<ScanResult> => {
     updateCheck("scanCam", { status: "scanning", msg: "Requesting camera…", badge: "…" });
 
@@ -879,17 +931,45 @@ export default function VoterDashboard() {
     return { pass: true };
   }, [stopCamera]);
 
-  // ── Orchestrate scan ──────────────────────────────────────────────────────────
+  // ── Continuous background monitor (runs once scan passes) ────────────────────
 
-  const startScan = async () => {
-    const election = elections.find((e) => e.id === selectedElection);
-    if (!election || !selectedCandidate || confirmation !== "I CONFIRM") return;
-    pendingVoteData.current = { electionId: selectedElection, candidateId: selectedCandidate, confirmation };
+  const startContinuousMonitoring = useCallback(() => {
+    if (monitorIntervalRef.current !== null) return; // already running
+    monitorIntervalRef.current = window.setInterval(() => {
+      const video = videoRef.current;
+      const canvas = canvasRef.current;
+      if (!video || !canvas || video.videoWidth === 0) return;
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const { data: px } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      let skin = 0;
+      const total = px.length / 4;
+      for (let i = 0; i < px.length; i += 4) {
+        const r = px[i], g = px[i + 1], b = px[i + 2];
+        if (
+          (r > 95 && g > 40 && b > 20 && r > g && r > b && Math.abs(r - g) > 15 && r - Math.min(g, b) > 15) ||
+          (r > 60 && g > 30 && b > 15 && r > g && r > b && r - b > 20)
+        ) skin++;
+      }
+      const ratio = skin / total;
+      setLiveMonitor((prev) => ({
+        ...prev,
+        camera: ratio < 0.005 ? "warn" : ratio > 0.45 ? "fail" : "ok",
+      }));
+    }, 2000);
+  }, [videoRef, canvasRef]);
 
+  // ── Auto-start scan on page load (no user click needed) ───────────────────────
+
+  const autoStartScan = useCallback(async () => {
     setScanChecks(initChecks());
     setScanComplete(false);
     setCanProceed(false);
     setScanResultMsg("");
+    setScanPassed(false);
     setShowScan(true);
 
     const gps = await runGpsScan();
@@ -897,32 +977,41 @@ export default function VoterDashboard() {
     const camera = await runCameraScan();
 
     const failures = [gps, devices, camera].filter((r) => !r.pass);
-    // Treat warnings as failures — voter must be completely alone
     const warnings = [gps, devices, camera].filter((r) => r.pass && r.warn);
     const allIssues = [...failures, ...warnings];
 
     setScanComplete(true);
     if (allIssues.length > 0) {
-      setScanResultMsg(`⛔ Voting blocked: ${allIssues.map((r) => r.reason).join(" | ")}`);
+      setScanResultMsg(`⛔ Environment check failed: ${allIssues.map((r) => r.reason).join(" | ")}`);
       setCanProceed(false);
+      setScanPassed(false);
     } else {
-      setScanResultMsg("✓ All checks passed. Your environment is secure and private.");
+      setScanResultMsg("✓ Environment verified. Camera monitoring will continue throughout your session.");
       setCanProceed(true);
+      setScanPassed(true);
+      startContinuousMonitoring();
     }
-  };
+  }, [runGpsScan, runDeviceScan, runCameraScan, startContinuousMonitoring]);
 
-  const submitVoteAfterScan = () => {
-    if (!pendingVoteData.current) return;
-    setShowScan(false);
+  // ── Cast ballot directly (scan already passed + live status checked) ──────────
+
+  const handleCastBallot = () => {
+    if (!selectedCandidate || confirmation !== "I CONFIRM" || !scanPassed) return;
+    if (liveMonitor.camera === "fail") {
+      setVoteError("⛔ Another person detected by camera. You must be alone to cast your ballot.");
+      return;
+    }
+    if (liveMonitor.camera === "warn") {
+      setVoteError("⚠ No voter detected in camera. Face the camera to proceed.");
+      return;
+    }
     setVoteError("");
-    castVote.mutate({ data: pendingVoteData.current });
-    pendingVoteData.current = null;
+    castVote.mutate({ data: { electionId: selectedElection, candidateId: selectedCandidate, confirmation } });
   };
 
   const handleReceiptClose = () => {
     setReceiptData(null);
     setShowIntro(true);
-    // Trigger logout
     try { logout.mutate(); } catch (_) { /* ignore */ }
   };
 
@@ -957,19 +1046,27 @@ export default function VoterDashboard() {
       {/* Receipt modal */}
       {receiptData && <ReceiptView data={receiptData} onClose={handleReceiptClose} />}
 
-      {/* Security scan overlay */}
+      {/* Security scan overlay — auto-shown on login, also retryable */}
       {showScan && (
         <SecurityScanOverlay
           checks={scanChecks}
           onCancel={() => {
             stopCamera();
             setShowScan(false);
-            pendingVoteData.current = null;
+            initialScanDone.current = false; // allow retry on next login
           }}
-          onProceed={submitVoteAfterScan}
+          onProceed={() => setShowScan(false)}
+          onRetry={() => {
+            initialScanDone.current = false;
+            stopCamera();
+            if (monitorIntervalRef.current !== null) { window.clearInterval(monitorIntervalRef.current); monitorIntervalRef.current = null; }
+            setScanPassed(false);
+            void autoStartScan();
+          }}
           isComplete={scanComplete}
           canProceed={canProceed}
           scanResultMsg={scanResultMsg}
+          proceedLabel="Begin Voting"
         />
       )}
 
@@ -992,8 +1089,43 @@ export default function VoterDashboard() {
             voterId={session?.voterIdOfficial ?? session?.voterId ?? "—"}
             district={constituencyDisplay}
           />
-          <div className="bg-card border border-border rounded-lg p-4">
-            <p className="text-xs text-muted-foreground uppercase tracking-wide mb-2">Status</p>
+
+          {/* Live camera monitor panel */}
+          <div className="bg-card border border-border rounded-lg overflow-hidden">
+            <div className="flex h-0.5">
+              <div className="flex-1 bg-primary" /><div className="flex-1 bg-white/10" /><div className="flex-1 bg-blue-600" />
+            </div>
+            <div className="px-3 pt-3 pb-1 flex items-center justify-between">
+              <p className="text-[9px] uppercase tracking-[0.18em] text-muted-foreground font-bold">● Live Security Monitor</p>
+              {scanPassed && (
+                <span className="text-[9px] text-green-400 font-bold">ACTIVE</span>
+              )}
+            </div>
+            {scanPassed ? (
+              <>
+                <video ref={livePreviewRef} className="w-full aspect-video object-cover bg-black" playsInline muted />
+                <div className="px-3 py-2 space-y-1">
+                  <div className="flex justify-between text-[10px]">
+                    <span className="text-muted-foreground">Camera</span>
+                    <span className={liveMonitor.camera === "ok" ? "text-green-400 font-bold" : liveMonitor.camera === "warn" ? "text-amber-400 font-bold" : liveMonitor.camera === "fail" ? "text-red-400 font-bold animate-pulse" : "text-muted-foreground"}>
+                      {liveMonitor.camera === "ok" ? "✓ Voter confirmed" : liveMonitor.camera === "warn" ? "⚠ No voter detected" : liveMonitor.camera === "fail" ? "⛔ INTRUDER DETECTED" : "Initialising…"}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-[10px]">
+                    <span className="text-muted-foreground">Environment</span>
+                    <span className="text-green-400 font-bold">✓ Cleared</span>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div className="px-3 py-4 text-center">
+                <p className="text-[10px] text-muted-foreground animate-pulse">Security scan in progress…</p>
+              </div>
+            )}
+          </div>
+
+          <div className="bg-card border border-border rounded-lg p-3">
+            <p className="text-[9px] text-muted-foreground uppercase tracking-wide mb-1.5">Voter Status</p>
             <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${isVerified ? "bg-green-500/10 text-green-400" : "bg-amber-500/10 text-amber-400"}`}>
               {session?.kycStatus ?? (isVerified ? "Verified" : "Not verified")}
             </span>
@@ -1079,14 +1211,28 @@ export default function VoterDashboard() {
                     className="w-full bg-background border border-input rounded px-3 py-2 text-sm font-mono focus:outline-none focus:ring-1 focus:ring-ring" />
                 </div>
                 {voteError && <p className="text-sm text-red-400">{voteError}</p>}
+                {/* Live security status row */}
+                <div className="flex items-center justify-between text-[10px] bg-background rounded px-3 py-2 border border-border">
+                  <span className="text-muted-foreground uppercase tracking-widest font-bold">Security Monitor</span>
+                  <div className="flex items-center gap-3">
+                    <span className={`flex items-center gap-1 ${liveMonitor.camera === "ok" ? "text-green-400" : liveMonitor.camera === "warn" ? "text-amber-400" : liveMonitor.camera === "fail" ? "text-red-400" : "text-muted-foreground"}`}>
+                      <span className="inline-block w-1.5 h-1.5 rounded-full bg-current" />
+                      {liveMonitor.camera === "ok" ? "Voter ✓" : liveMonitor.camera === "warn" ? "No face" : liveMonitor.camera === "fail" ? "Intruder!" : "Camera…"}
+                    </span>
+                    <span className={`flex items-center gap-1 ${scanPassed ? "text-green-400" : "text-muted-foreground"}`}>
+                      <span className="inline-block w-1.5 h-1.5 rounded-full bg-current" />
+                      {scanPassed ? "Env ✓" : "Scanning"}
+                    </span>
+                  </div>
+                </div>
                 <button
-                  onClick={startScan}
-                  disabled={!selectedCandidate || confirmation !== "I CONFIRM" || castVote.isPending}
-                  className="w-full bg-primary text-primary-foreground font-bold py-3 rounded text-sm hover:bg-primary/90 transition-colors disabled:opacity-40 disabled:cursor-not-allowed tracking-wide uppercase">
-                  {castVote.isPending ? "Casting…" : "Cast Ballot"}
+                  onClick={handleCastBallot}
+                  disabled={!selectedCandidate || confirmation !== "I CONFIRM" || castVote.isPending || !scanPassed}
+                  className="w-full bg-primary text-primary-foreground font-black py-3 rounded text-sm hover:bg-primary/90 transition-colors disabled:opacity-40 disabled:cursor-not-allowed tracking-widest uppercase">
+                  {castVote.isPending ? "Casting Ballot…" : !scanPassed ? "⏳ Awaiting Security Clearance" : "★ Cast Ballot ★"}
                 </button>
-                <p className="text-xs text-muted-foreground text-center">
-                  GPS location, Bluetooth, camera, and microphone will be verified before your vote is cast.
+                <p className="text-[10px] text-muted-foreground text-center">
+                  Security scan active from login through vote · Camera monitored continuously
                 </p>
               </div>
             </div>
